@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -6,9 +7,27 @@ import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from paper import simulate
+from live_paper import engine
 
 BASE = "https://fapi.binance.com"
-app = FastAPI(title="Binance Liquidity Radar", version="0.1.0")
+@asynccontextmanager
+async def lifespan(app):
+    task = asyncio.create_task(engine.run())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+app = FastAPI(title="Binance Liquidity Radar", version="0.2.0", lifespan=lifespan)
+
+
+@app.get("/api/paper/live")
+async def live_paper_status():
+    return engine.snapshot()
 
 
 @app.get("/health")
