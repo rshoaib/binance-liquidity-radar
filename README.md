@@ -49,3 +49,32 @@ resets on restart, cannot reliably detect intraminute stop/target touches,
 and has no persistent equity curve. Running multiple server workers creates
 independent simulators. Deployment, automated tests and live market verification
 have not yet been completed.
+
+
+## Testing and deployment readiness
+
+GitHub Actions runs `compileall` and `pytest` on each push and pull request.
+The workflow being committed does not itself prove a successful test run;
+check the Actions tab for the result.
+
+To run locally:
+
+```bash
+python -m pip install -r requirements.txt pytest
+python -m pytest -q
+uvicorn app:app --host 127.0.0.1 --port 8000
+```
+
+The `render.yaml` currently specifies a free service **without a persistent
+disk**. It is suitable only for disposable demonstration data. For durable
+paper-trade history, deploy on a plan that supports persistent disks, mount
+one at `/var/data`, and set `PAPER_DB_PATH=/var/data/paper_trades.sqlite3`.
+Do not assume a free instance preserves SQLite data. Use one worker only.
+Deploying a live service requires configuring Render from the owner's account;
+a GitHub commit does not deploy it.
+
+The existing candle-only backtest is **not** a backtest of the combined
+VWAP/funding/OI/order-book strategy. Historical order-book and OI snapshots
+must be collected or sourced before a reproducible combined backtest can
+be reported. Do not present the candle-only win rate as combined-strategy
+performance.
