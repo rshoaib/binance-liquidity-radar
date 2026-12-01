@@ -11,7 +11,7 @@ h1{margin-bottom:4px}small,.muted{color:#aebac5}.wrap{max-width:1100px;margin:au
 td,th{text-align:right;padding:5px;border-bottom:1px solid #34414a}td:first-child,th:first-child{text-align:left}
 canvas{width:100%;height:170px;background:#12212b;border-radius:8px} .legend{font-size:12px;color:#aebac5;margin:6px 0}</style></head><body><main class="wrap"><h1>Binance Liquidity Radar</h1>
 <div class="muted">Top 10 USDT perpetual contracts by 24h quote volume · Refresh every 15 seconds · Research only</div>
-<p id="status" aria-live="polite">Loading…</p><div id="cards"></div>
+<section class="card"><h2>Forward paper trading</h2><p id="paper-status">Waiting for simulation…</p><div id="paper-positions"></div><p class="muted">Simulated 15-minute candle-direction signals for BTC, ETH and SOL. Fixed 1% stop, 2% target; 4 bps fee and 2 bps slippage per side. State resets on server restart.</p></section><p id="status" aria-live="polite">Loading…</p><div id="cards"></div>
 <p class="muted">Order-book walls are visible resting orders, not predicted liquidation prices. They may be cancelled at any time. No real orders or paper trades are placed.</p>
 </main><script>
 const fmt=(n,d=2)=>Number(n).toLocaleString(undefined,{maximumFractionDigits:d});
@@ -47,5 +47,14 @@ document.getElementById('cards').innerHTML=data.coins.map(c=>'<section class="ca
 drawHeatmaps(data.coins);
 }catch(e){document.getElementById('status').textContent='Error: '+e.message+' · Retrying automatically'}
 }
-refresh();setInterval(refresh,15000);
+async function refreshPaper(){
+ try{
+  const r=await fetch('/api/paper/live',{cache:'no-store'});
+  if(!r.ok)throw Error('Status unavailable');
+  const d=await r.json();
+  document.getElementById('paper-status').textContent=(d.running?'Running':'Stopped')+' · Closed '+d.closed_trades+' · Wins '+d.wins+' · Losses '+d.losses+' · Win rate '+(d.win_rate_pct===null?'N/A':d.win_rate_pct+'%')+(d.last_error?' · Last error: '+d.last_error:'');
+  document.getElementById('paper-positions').textContent=d.open_positions.length?'Open simulated positions: '+d.open_positions.map(p=>p.symbol+' '+p.side+' @ '+fmt(p.entry,8)+' / SL '+fmt(p.stop_loss,8)+' / TP '+fmt(p.take_profit,8)).join(' | '):'No open simulated positions';
+ }catch(e){document.getElementById('paper-status').textContent='Paper engine status unavailable: '+e.message}
+}
+refresh();refreshPaper();setInterval(refresh,15000);setInterval(refreshPaper,15000);
 </script></body></html>
