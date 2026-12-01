@@ -123,6 +123,13 @@ class LivePaperEngine:
             except (httpx.HTTPError, ValueError, KeyError, IndexError) as exc:
                 self.screening[symbol] = {"signal": None, "reasons": ["market_data_error"]}
                 errors.append(symbol + ": " + type(exc).__name__)
+        # Continue managing existing positions even if a symbol leaves the top ten.
+        for symbol in set(self.positions) - set(self.symbols):
+            try:
+                ticker = await get("/fapi/v1/ticker/price", {"symbol": symbol})
+                self.step(symbol, ticker["price"], None, None)
+            except (httpx.HTTPError, ValueError, KeyError) as exc:
+                errors.append(symbol + ": position_monitor_" + type(exc).__name__)
         self.last_poll = utcnow()
         self.last_error = "; ".join(errors[:5]) if errors else None
 
