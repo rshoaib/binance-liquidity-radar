@@ -6,9 +6,10 @@ All prices are observed snapshots, not executable fills. Restart resets history.
 import asyncio
 from datetime import datetime, timezone
 import httpx
+from screening import top_symbols, evaluate
 
 BASE = "https://fapi.binance.com"
-SYMBOLS = ("BTCUSDT", "ETHUSDT", "SOLUSDT")
+SYMBOLS = ()  # Dynamic top-ten selection
 POLL_SECONDS = 60
 FEE_BPS = 4
 SLIPPAGE_BPS = 2
@@ -26,6 +27,9 @@ class LivePaperEngine:
         self.last_poll = None
         self.last_error = None
         self.running = False
+        self.symbols = []
+        self.oi_previous = {}
+        self.screening = {}
 
     def snapshot(self):
         wins = sum(x["outcome"] == "win" for x in self.closed)
@@ -33,7 +37,8 @@ class LivePaperEngine:
             "running": self.running,
             "last_poll_utc": self.last_poll,
             "last_error": self.last_error,
-            "symbols": list(SYMBOLS),
+            "symbols": self.symbols,
+            "screening": self.screening,
             "open_positions": list(self.positions.values()),
             "recent_closed": self.closed[-50:],
             "closed_trades": len(self.closed),
@@ -76,26 +81,50 @@ class LivePaperEngine:
         self.last_signal_candle[symbol] = candle_id
 
     async def poll(self, client):
-        for symbol in SYMBOLS:
-            response = await client.get(BASE + "/fapi/v1/klines",
-                                        params={"symbol": symbol, "interval": "15m", "limit": 4})
+        async def get(path, params=None):
+            response = await client.get(BASE + path, params=params)
             response.raise_for_status()
-            candles = response.json()
-            # The final returned candle may be forming. Use the preceding two.
-            if len(candles) < 3:
-                continue
-            older, newer = candles[-3], candles[-2]
-            if float(newer[4]) > float(older[4]):
-                signal = "long"
-            elif float(newer[4]) < float(older[4]):
-                signal = "short"
-            else:
-                signal = None
-            ticker = await client.get(BASE + "/fapi/v1/ticker/price", params={"symbol": symbol})
-            ticker.raise_for_status()
-            self.step(symbol, ticker.json()["price"], signal, int(newer[0]))
+            return response.json()
+
+        tickers, exchange = await asyncio.gather(
+            get("/fapi/v1/ticker/24hr"), get("/fapi/v1/exchangeInfo"))
+        self.symbols = top_symbols(tickers, exchange)
+        errors = []
+        for symbol in self.symbols:
+            try:
+                minute, trend, premium, oi, depth, ticker = await asyncio.gather(
+                    get("/fapi/v1/klines", {"symbol": symbol, "interval": "1m", "limit": 61}),
+                    get("/fapi/v1/klines", {"symbol": symbol, "interval": "15m", "limit": 4}),
+                    get("/fapi/v1/premiumIndex", {"symbol": symbol}),
+                    get("/fapi/v1/openInterest", {"symbol": symbol}),
+                    get("/fapi/v1/depth", {"symbol": symbol, "limit": 20}),
+                    get("/fapi/v1/ticker/price", {"symbol": symbol}),
+                )
+                price = float(ticker["price"])
+                self.step(symbol, price, None, None)
+                now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+                complete_minute = [x for x in minute if int(x[6]) < now_ms]
+                complete_trend = [x for x in trend if int(x[6]) < now_ms]
+                oi_now = float(oi["openInterest"])
+                oi_before = self.oi_previous.get(symbol)
+                self.oi_previous[symbol] = oi_now
+                if oi_before is None:
+                    self.screening[symbol] = {"signal": None, "reasons": ["awaiting_oi_baseline"]}
+                    continue
+                decision = evaluate(
+                    price=price, minute_candles=complete_minute,
+                    funding=premium["lastFundingRate"],
+                    oi_now=oi_now, oi_before=oi_before,
+                    bids=depth["bids"], asks=depth["asks"],
+                    trend_closes=[x[4] for x in complete_trend])
+                self.screening[symbol] = decision
+                if decision["signal"] and complete_trend:
+                    self.step(symbol, price, decision["signal"], int(complete_trend[-1][0]))
+            except (httpx.HTTPError, ValueError, KeyError, IndexError) as exc:
+                self.screening[symbol] = {"signal": None, "reasons": ["market_data_error"]}
+                errors.append(symbol + ": " + type(exc).__name__)
         self.last_poll = utcnow()
-        self.last_error = None
+        self.last_error = "; ".join(errors[:5]) if errors else None
 
     async def run(self):
         self.running = True
