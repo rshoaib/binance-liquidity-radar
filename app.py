@@ -5,6 +5,7 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
+from paper import simulate
 
 BASE = "https://fapi.binance.com"
 app = FastAPI(title="Binance Liquidity Radar", version="0.1.0")
@@ -87,3 +88,23 @@ async def radar():
             }
     except httpx.HTTPError as exc:
         raise HTTPException(502, f"Upstream Binance request failed: {type(exc).__name__}") from exc
+
+
+@app.get("/api/paper/backtest")
+async def paper_backtest(symbol: str = "BTCUSDT", interval: str = "15m", side: str = "long", limit: int = 500):
+    """Historical simulation only; no Binance orders are submitted."""
+    if not (symbol.isascii() and symbol.isalnum() and symbol.endswith("USDT") and 5 <= len(symbol) <= 20):
+        raise HTTPException(400, "Invalid USDT symbol")
+    if interval not in {"5m", "15m", "1h", "4h"} or side not in {"long", "short"} or not 50 <= limit <= 1000:
+        raise HTTPException(400, "Invalid simulation parameters")
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            data = await fetch(client, "/fapi/v1/klines", {"symbol": symbol, "interval": interval, "limit": limit})
+        # Exclude current unfinished candle based on Binance candle close timestamp.
+        now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+        closed = [x for x in data if int(x[6]) < now_ms]
+        candles = [[float(x[i]) for i in (1, 2, 3, 4)] for x in closed]
+        result = simulate(candles, side=side)
+        return {"symbol": symbol, "interval": interval, "candles_used": len(candles), **result}
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, f"Binance historical data unavailable: {type(exc).__name__}") from exc
