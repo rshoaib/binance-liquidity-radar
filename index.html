@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Binance Liquidity Radar</title>
+<style>
+body{font:15px system-ui;background:#101820;color:#eef2f6;margin:0;padding:24px}
+h1{margin-bottom:4px}small,.muted{color:#aebac5}.wrap{max-width:1100px;margin:auto}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:20px}
+.card{background:#1b2935;border:1px solid #314452;border-radius:12px;padding:16px}
+.row{display:flex;justify-content:space-between;gap:12px;margin:8px 0}
+.bid{color:#6bd8a4}.ask{color:#ff9d9d}table{width:100%;font-size:13px;border-collapse:collapse}
+td,th{text-align:right;padding:5px;border-bottom:1px solid #34414a}td:first-child,th:first-child{text-align:left}
+</style></head><body><main class="wrap"><h1>Binance Liquidity Radar</h1>
+<div class="muted">Top 10 USDT perpetual contracts by 24h quote volume · Refresh every 15 seconds · Research only</div>
+<p id="status" aria-live="polite">Loading…</p><div id="cards"></div>
+<p class="muted">Order-book walls are visible resting orders, not predicted liquidation prices. They may be cancelled at any time. No real orders or paper trades are placed.</p>
+</main><script>
+const fmt=(n,d=2)=>Number(n).toLocaleString(undefined,{maximumFractionDigits:d});
+function table(rows,kind){return '<table><thead><tr><th>'+kind+'</th><th>Qty</th><th>USDT</th></tr></thead><tbody>'+
+rows.map(x=>'<tr><td>'+fmt(x.price,8)+'</td><td>'+fmt(x.quantity,4)+'</td><td>'+fmt(x.notional_usdt)+'</td></tr>').join('')+'</tbody></table>'}
+async function refresh(){
+try{
+const r=await fetch('/api/radar',{cache:'no-store'});if(!r.ok)throw Error('Market data unavailable ('+r.status+')');
+const data=await r.json();
+document.getElementById('status').textContent='Updated '+new Date(data.timestamp_utc).toLocaleString()+' · '+data.coins.length+' coins'+(data.partial_errors?' · '+data.partial_errors+' unavailable':'');
+document.getElementById('cards').innerHTML=data.coins.map(c=>'<section class="card"><h2>'+c.symbol+'</h2><div class="row"><span>Last price</span><b>'+fmt(c.last_price,8)+'</b></div><div class="row"><span>Open interest (contracts)</span><b>'+fmt(c.open_interest_contracts)+'</b></div><div class="row"><span>Funding</span><b>'+fmt(c.funding_rate*100,4)+'%</b></div><div class="row"><span>24h quote volume</span><b>'+fmt(c.quote_volume_24h)+' USDT</b></div><h3 class="bid">Largest bids (top 100)</h3>'+table(c.bid_walls,'Price')+'<h3 class="ask">Largest asks (top 100)</h3>'+table(c.ask_walls,'Price')+'</section>').join('');
+}catch(e){document.getElementById('status').textContent='Error: '+e.message+' · Retrying automatically'}
+}
+refresh();setInterval(refresh,15000);
+</script></body></html>
