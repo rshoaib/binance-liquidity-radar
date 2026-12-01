@@ -78,3 +78,7 @@ VWAP/funding/OI/order-book strategy. Historical order-book and OI snapshots
 must be collected or sourced before a reproducible combined backtest can
 be reported. Do not present the candle-only win rate as combined-strategy
 performance.
+
+## Render free demo configuration
+
+The Blueprint explicitly sets `PAPER_DB_PATH=/tmp/binance-paper-demo.sqlite3` to emphasize that demo paper trades are **disposable**. Do not use this configuration to measure long-term win rate; instance restarts or redeploys may reset history. Connect this repository to a Render Blueprint to deploy, then check `/health`, `/api/paper/live`, and the dashboard. No Render deployment has been confirmed.
