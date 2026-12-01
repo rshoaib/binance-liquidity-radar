@@ -7,6 +7,7 @@ import asyncio
 from datetime import datetime, timezone
 import httpx
 from screening import top_symbols, evaluate
+from paper_store import PaperStore
 
 BASE = "https://fapi.binance.com"
 SYMBOLS = ()  # Dynamic top-ten selection
@@ -30,6 +31,15 @@ class LivePaperEngine:
         self.symbols = []
         self.oi_previous = {}
         self.screening = {}
+        self.store = PaperStore()
+        saved = self.store.load()
+        self.positions = saved.get('positions', {})
+        self.closed = saved.get('closed', [])
+        self.last_signal_candle = saved.get('last_signal_candle', {})
+
+    def persist(self):
+        self.store.save(positions=self.positions, closed=self.closed,
+                        last_signal_candle=self.last_signal_candle)
 
     def snapshot(self):
         wins = sum(x["outcome"] == "win" for x in self.closed)
@@ -45,7 +55,7 @@ class LivePaperEngine:
             "wins": wins,
             "losses": len(self.closed) - wins,
             "win_rate_pct": round(100 * wins / len(self.closed), 2) if self.closed else None,
-            "limitations": "In-memory forward simulation; sampled prices, no live fills, restart erases history.",
+            "limitations": "SQLite-backed forward simulation; sampled prices, no live fills. Persistent disk required to survive deployment restarts.",
         }
 
     def step(self, symbol, price, signal, candle_id):
@@ -67,6 +77,7 @@ class LivePaperEngine:
                                 net_return_pct=round(net_pct, 4))
                 self.closed.append(position)
                 del self.positions[symbol]
+                self.persist()
             return
         if signal not in ("long", "short") or self.last_signal_candle.get(symbol) == candle_id:
             return
@@ -79,6 +90,7 @@ class LivePaperEngine:
             "opened_utc": utcnow(), "signal_candle": candle_id,
         }
         self.last_signal_candle[symbol] = candle_id
+        self.persist()
 
     async def poll(self, client):
         async def get(path, params=None):
