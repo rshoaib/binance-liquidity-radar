@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from paper import simulate
 from live_paper import engine
+from altcoin_radar import router as altcoin_router
 
 BASE = "https://fapi.binance.com"
 @asynccontextmanager
@@ -23,6 +24,7 @@ async def lifespan(app):
             pass
 
 app = FastAPI(title="Binance Liquidity Radar", version="0.2.0", lifespan=lifespan)
+app.include_router(altcoin_router)
 
 
 @app.get("/api/paper/live")
