@@ -9,12 +9,33 @@ h1{margin-bottom:4px}small,.muted{color:#aebac5}.wrap{max-width:1100px;margin:au
 .row{display:flex;justify-content:space-between;gap:12px;margin:8px 0}
 .bid{color:#6bd8a4}.ask{color:#ff9d9d}table{width:100%;font-size:13px;border-collapse:collapse}
 td,th{text-align:right;padding:5px;border-bottom:1px solid #34414a}td:first-child,th:first-child{text-align:left}
-</style></head><body><main class="wrap"><h1>Binance Liquidity Radar</h1>
+canvas{width:100%;height:170px;background:#12212b;border-radius:8px} .legend{font-size:12px;color:#aebac5;margin:6px 0}</style></head><body><main class="wrap"><h1>Binance Liquidity Radar</h1>
 <div class="muted">Top 10 USDT perpetual contracts by 24h quote volume · Refresh every 15 seconds · Research only</div>
 <p id="status" aria-live="polite">Loading…</p><div id="cards"></div>
 <p class="muted">Order-book walls are visible resting orders, not predicted liquidation prices. They may be cancelled at any time. No real orders or paper trades are placed.</p>
 </main><script>
 const fmt=(n,d=2)=>Number(n).toLocaleString(undefined,{maximumFractionDigits:d});
+function drawHeatmaps(coins){
+ for(const c of coins){
+  const canvas=document.getElementById('heat-'+c.symbol);
+  if(!canvas)continue;
+  const width=canvas.clientWidth||300, height=170, dpr=window.devicePixelRatio||1;
+  canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
+  const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);
+  const levels=[...c.bid_walls.map(x=>({...x,side:'bid'})),...c.ask_walls.map(x=>({...x,side:'ask'}))].sort((a,b)=>a.price-b.price);
+  if(!levels.length)continue;
+  const min=Math.min(...levels.map(x=>x.price)),max=Math.max(...levels.map(x=>x.price));
+  const peak=Math.max(...levels.map(x=>x.notional_usdt),1);
+  levels.forEach((x,i)=>{
+   const y=12+i*(height-24)/levels.length, intensity=Math.max(.15,x.notional_usdt/peak);
+   ctx.fillStyle=x.side==='bid'?'rgba(52,211,153,'+intensity+')':'rgba(251,113,133,'+intensity+')';
+   ctx.fillRect(8,y,width-16,Math.max(2,(height-24)/levels.length-2));
+   ctx.fillStyle='#ffffff';ctx.font='11px system-ui';ctx.fillText(x.price.toPrecision(7),12,y+10);
+  });
+  ctx.fillStyle='#fff';ctx.font='11px system-ui';ctx.fillText('Lower price',8,height-2);
+  ctx.fillText('Higher price',width-85,height-2);
+ }
+}
 function table(rows,kind){return '<table><thead><tr><th>'+kind+'</th><th>Qty</th><th>USDT</th></tr></thead><tbody>'+
 rows.map(x=>'<tr><td>'+fmt(x.price,8)+'</td><td>'+fmt(x.quantity,4)+'</td><td>'+fmt(x.notional_usdt)+'</td></tr>').join('')+'</tbody></table>'}
 async function refresh(){
@@ -22,7 +43,8 @@ try{
 const r=await fetch('/api/radar',{cache:'no-store'});if(!r.ok)throw Error('Market data unavailable ('+r.status+')');
 const data=await r.json();
 document.getElementById('status').textContent='Updated '+new Date(data.timestamp_utc).toLocaleString()+' · '+data.coins.length+' coins'+(data.partial_errors?' · '+data.partial_errors+' unavailable':'');
-document.getElementById('cards').innerHTML=data.coins.map(c=>'<section class="card"><h2>'+c.symbol+'</h2><div class="row"><span>Last price</span><b>'+fmt(c.last_price,8)+'</b></div><div class="row"><span>Open interest (contracts)</span><b>'+fmt(c.open_interest_contracts)+'</b></div><div class="row"><span>Funding</span><b>'+fmt(c.funding_rate*100,4)+'%</b></div><div class="row"><span>24h quote volume</span><b>'+fmt(c.quote_volume_24h)+' USDT</b></div><h3 class="bid">Largest bids (top 100)</h3>'+table(c.bid_walls,'Price')+'<h3 class="ask">Largest asks (top 100)</h3>'+table(c.ask_walls,'Price')+'</section>').join('');
+document.getElementById('cards').innerHTML=data.coins.map(c=>'<section class="card"><h2>'+c.symbol+'</h2><div class="row"><span>Last price</span><b>'+fmt(c.last_price,8)+'</b></div><div class="row"><span>Open interest (contracts)</span><b>'+fmt(c.open_interest_contracts)+'</b></div><div class="row"><span>Funding</span><b>'+fmt(c.funding_rate*100,4)+'%</b></div><div class="row"><span>24h quote volume</span><b>'+fmt(c.quote_volume_24h)+' USDT</b></div><h3 class="bid">Largest bids (top 100)</h3>'+table(c.bid_walls,'Price')+'<h3 class="ask">Largest asks (top 100)</h3>'+table(c.ask_walls,'Price')+'<h3>Liquidity heatmap (sampled walls)</h3><canvas id="heat-'+c.symbol+'"></canvas><div class="legend">Green: bids · Red: asks · Brightness: relative notional · Prices increase downward</div></section>').join('');
+drawHeatmaps(data.coins);
 }catch(e){document.getElementById('status').textContent='Error: '+e.message+' · Retrying automatically'}
 }
 refresh();setInterval(refresh,15000);
